@@ -318,7 +318,7 @@ class MockExtractionProvider(ExtractionProvider):
         """Extract customer name from transcript with proper casing."""
         patterns = [
             r"^(.+?)\s+ne\s+",
-            r"^(.+?)\s+ka\s+(?:purana|pichla|bill|udh?aar|baaki)",
+            r"^(.+?)\s+ka\s+(?:purana|pichla|bill|udh?aa?r|baaki)",
             r"^(.+?)\s+ka\s+\d+",
             r"^(.+?)\s+ko\s+",
             r"^(.+?)\s+ka\s+",
@@ -340,8 +340,8 @@ class MockExtractionProvider(ExtractionProvider):
     def _detect_intent(self, text: str) -> tuple:
         """Detect transaction intent from text patterns."""
         payment_patterns = [
-            r"purana\s+udh?aar", r"pichla\s+baaki",
-            r"udh?aar\s+tha", r"baaki\s+tha",
+            r"purana\s+udh?aa?r", r"pichla\s+baaki",
+            r"udh?aa?r\s+tha", r"baaki\s+tha",
             r"chuka\s+diya", r"wapas\s+diya",
             r"jama\s+kar", r"payment\s+diya",
         ]
@@ -402,7 +402,7 @@ class MockExtractionProvider(ExtractionProvider):
             return ExtractedFinancials(total_amount=total, cash_paid=total, upi_paid=Decimal("0"), credit_amount=Decimal("0")), flags
         if re.search(r'pura\s+upi|pura\s+online|sab\s+upi', text):
             return ExtractedFinancials(total_amount=total, cash_paid=Decimal("0"), upi_paid=total, credit_amount=Decimal("0")), flags
-        if re.search(r'pura\s+udh?aar|sab\s+udh?aar|poora\s+udh?aar', text):
+        if re.search(r'pura\s+udh?aa?r|sab\s+udh?aa?r|poora\s+udh?aa?r', text):
             return ExtractedFinancials(total_amount=total, cash_paid=Decimal("0"), upi_paid=Decimal("0"), credit_amount=total), flags
 
         # ── Payment received ──
@@ -433,14 +433,33 @@ class MockExtractionProvider(ExtractionProvider):
             cash = Decimal(cash_upi.group(1))
             upi = Decimal(cash_upi.group(2))
         else:
-            # Classify each subsequent number by surrounding words
-            for value, context, pos in numbers_ctx[1:]:
-                ctx = context.lower()
-                if re.search(r'cash|naqad|naqd', ctx):
+            # Classify each subsequent number using bounded non-overlapping spans
+            for idx in range(1, len(numbers_ctx)):
+                value, _, pos = numbers_ctx[idx]
+                num_end = pos + len(str(int(value)))
+                prev_val, _, prev_pos = numbers_ctx[idx - 1]
+                prev_end = prev_pos + len(str(int(prev_val)))
+                next_start = numbers_ctx[idx + 1][2] if idx + 1 < len(numbers_ctx) else len(text)
+                after = text[num_end:next_start].lower()
+                before = text[prev_end:pos].lower()
+
+                matched_role = None
+                for span in (after, before):
+                    if re.search(r'\b(?:cash|naqad|naqd)\b', span):
+                        matched_role = "cash"
+                        break
+                    if UPI_KEYWORDS.search(span):
+                        matched_role = "upi"
+                        break
+                    if re.search(r'\b(?:udh?aa?r|credit|baaki)\b', span):
+                        matched_role = "credit"
+                        break
+
+                if matched_role == "cash":
                     cash = value
-                elif UPI_KEYWORDS.search(ctx):
+                elif matched_role == "upi":
                     upi = value
-                elif re.search(r'udh?aar|credit|baaki', ctx):
+                elif matched_role == "credit":
                     credit = value
                 else:
                     # Unlabeled: check broader text for "diya" (gave = cash) vs "kiya" (did = UPI)
@@ -456,7 +475,7 @@ class MockExtractionProvider(ExtractionProvider):
 
         # ── Infer credit from baaki/udhar indicators ──
         has_credit_indicator = bool(re.search(
-            r'baaki|udh?aar|kal\s+de|dega|denge|degi|baad\s+mein|likh\s+do|likh\s+le',
+            r'baaki|udh?aa?r|kal\s+de|dega|denge|degi|baad\s+mein|likh\s+do|likh\s+le',
             text,
         ))
 

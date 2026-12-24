@@ -116,6 +116,34 @@ class TestVoiceProcess:
         assert "ERR_PROMPT_INJECTION" in data.get("flags", [])
         assert data.get("can_commit") is False
 
+    def test_process_split_cash_and_udhar(self, seeded_client):
+        """Bounded spans should parse both 'udhar' spelling and avoid cross-number bleed."""
+        res_ok = seeded_client.post(
+            "/api/voice/process",
+            data={"transcript_text": "Sharma ji ne 300 ka aata liya, 200 cash diya aur 100 udhar"},
+        )
+        assert res_ok.status_code == 200
+        ok_data = res_ok.json()
+        fin_ok = ok_data["draft"]["financials"]
+        assert Decimal(fin_ok["total_amount"]) == Decimal("300")
+        assert Decimal(fin_ok["cash_paid"]) == Decimal("200")
+        assert Decimal(fin_ok["upi_paid"]) == Decimal("0")
+        assert Decimal(fin_ok["credit_amount"]) == Decimal("100")
+        assert ok_data["validation"]["valid"] is True
+
+        res_bad = seeded_client.post(
+            "/api/voice/process",
+            data={"transcript_text": "Sharma ji ka bill 450 hai, 200 cash diya aur 100 udhar."},
+        )
+        assert res_bad.status_code == 200
+        bad_data = res_bad.json()
+        fin_bad = bad_data["draft"]["financials"]
+        assert Decimal(fin_bad["total_amount"]) == Decimal("450")
+        assert Decimal(fin_bad["cash_paid"]) == Decimal("200")
+        assert Decimal(fin_bad["credit_amount"]) == Decimal("100")
+        assert bad_data["validation"]["valid"] is False
+        assert Decimal(bad_data["validation"]["delta"]) == Decimal("150")
+
 
 class TestLedgerSummary:
     def test_summary(self, seeded_client):
