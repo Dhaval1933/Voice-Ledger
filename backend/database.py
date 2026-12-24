@@ -3,6 +3,7 @@ Database engine, session factory, and FastAPI dependency.
 Uses SQLAlchemy 2.x with sync engine (compatible with both SQLite and PostgreSQL).
 """
 
+import os
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker, Session
 from typing import Generator
@@ -18,12 +19,15 @@ class Base(DeclarativeBase):
 def get_engine():
     """Create SQLAlchemy engine from settings."""
     settings = get_settings()
+    db_url = (settings.DATABASE_URL or "").strip() or "sqlite:///./ledger.db"
+    if os.environ.get("VERCEL") and db_url.startswith("sqlite:///") and not db_url.startswith("sqlite:////tmp/"):
+        db_url = "sqlite:////tmp/ledger.db"
     connect_args = {}
-    if settings.DATABASE_URL.startswith("sqlite"):
+    if db_url.startswith("sqlite"):
         # SQLite needs check_same_thread=False for FastAPI's threaded model
         connect_args = {"check_same_thread": False}
     return create_engine(
-        settings.DATABASE_URL,
+        db_url,
         connect_args=connect_args,
         echo=False,
     )

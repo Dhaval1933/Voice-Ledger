@@ -17,11 +17,30 @@ Architecture:
 """
 
 import math
+import os
 import re
 import secrets
+import sys
+import types
 from datetime import datetime, timezone, date, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Optional
+
+# On Vercel Services with root="backend", files live directly in /var/task/
+# without a parent "backend" package. Register this directory as the "backend"
+# package so absolute `from backend.*` imports work identically on Vercel and locally.
+_THIS_DIR = str(Path(__file__).resolve().parent)
+if "backend" not in sys.modules:
+    try:
+        import backend  # noqa: F401
+    except ModuleNotFoundError:
+        if _THIS_DIR not in sys.path:
+            sys.path.insert(0, _THIS_DIR)
+        _backend_pkg = types.ModuleType("backend")
+        _backend_pkg.__path__ = [_THIS_DIR]
+        _backend_pkg.__package__ = "backend"
+        sys.modules["backend"] = _backend_pkg
 
 from fastapi import FastAPI, File, UploadFile, Depends, HTTPException, Query, Form, Request, Header
 from fastapi.middleware.cors import CORSMiddleware
@@ -112,6 +131,8 @@ def create_app() -> FastAPI:
 
 
 app = create_app()
+if os.environ.get("VERCEL"):
+    init_db()
 
 
 # ── Error Handlers ─────────────────────────────────────────────────────────────
