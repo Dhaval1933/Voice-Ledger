@@ -5,6 +5,7 @@ Uses Pydantic BaseSettings for validated, typed config with .env file support.
 
 import os
 from functools import lru_cache
+from pydantic import model_validator
 from pydantic_settings import BaseSettings
 from typing import Optional
 
@@ -54,6 +55,17 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: Optional[str] = None
     EMAILS_FROM: str = "support@kirana-khata.in"
     SMTP_USE_TLS: bool = True
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_blank_env_values(cls, data):
+        if isinstance(data, dict):
+            return {
+                k: v
+                for k, v in data.items()
+                if not (isinstance(v, str) and v.strip() == "")
+            }
+        return data
 
     model_config = {
         "env_file": ".env",
